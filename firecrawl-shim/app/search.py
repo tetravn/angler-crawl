@@ -12,9 +12,27 @@ khoa học thì truyền categories rõ ràng, hoặc dùng /research (nó quét
 Chỉnh qua SEARCH_CATEGORIES, SEARCH_MIN_ENGINES, RANK_* trong config.
 """
 import asyncio
+import re
 
 from . import applog, clients, query_intent, ranking, research, scrape as scrape_mod
 from .config import CRAWL_CONCURRENCY, SEARCH_CATEGORIES
+
+
+_SITE = re.compile(r"(?:^|\s)site:(\S+)", re.I)
+
+
+def site_filter(raw: list[dict], query: str) -> list[dict]:
+    """#38: giữ đúng kết quả thuộc tên miền trong toán tử `site:` (nhiều `site:` = HOẶC).
+
+    Không phải engine nào cũng tôn trọng `site:`, và chỉ một engine bỏ qua nó là pool lẫn
+    trang ngoài tên miền. Lọc lại ở shim thì kết quả đúng bất kể engine nào trả lời."""
+    sites = [s.lower().removeprefix("www.").strip("/") for s in _SITE.findall(query)]
+    if not sites:
+        return raw
+    def ok(url: str) -> bool:
+        d = research._domain(url or "")
+        return any(d == s or d.endswith("." + s) for s in sites)
+    return [r for r in raw if ok(r.get("url"))]
 
 
 async def search(
@@ -46,6 +64,7 @@ async def search(
     if isinstance(intent, BaseException):
         intent = None
     raw = [r for r in raw if not research.is_gibberish(r.get("content"))]   # #6: loại spam/gibberish
+    raw = site_filter(raw, query)
     ranked = ranking.rank(raw, intent, limit or len(raw), query=query)
     items: list[dict] = [
         {
