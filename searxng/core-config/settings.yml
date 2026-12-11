@@ -30,10 +30,19 @@ engines:
     disabled: false
   - name: google
     disabled: false
+  # #12/#35/#38: bing TẮT. Engine bing của SearXNG trả kết quả không liên quan tới truy vấn
+  # (trang từ điển cho token đầu, zhihu/baidu, trang chủ google.com.vn, bỏ qua `site:`). Đo
+  # 12/2026 trên image 2026.12.6 từ IP không bị chặn: 6/9 truy vấn mẫu ra 0/8 kết quả có
+  # chung từ khoá với truy vấn, cả khi ép language=en/en-US/all — tức lỗi ở engine, không ở
+  # locale hay IP. Cùng bộ truy vấn: google cse 71/72, duckduckgo 24/24, yahoo 63/63. Bing
+  # còn được tính là "engine trả lời" nên che mất cờ `degraded`. Chỉ bật lại sau khi đo
+  # lại được bằng bộ truy vấn trong issue #12.
   - name: bing
-    disabled: false
+    disabled: true
+  # brave TẮT: trên hosted luôn "too many requests"; khi trả lời thì URL hỏng dạng
+  # `http:///go/v1/...` (link chuyển hướng chưa giải), không dùng được.
   - name: brave
-    disabled: false
+    disabled: true
   - name: qwant
     disabled: false
   - name: startpage
