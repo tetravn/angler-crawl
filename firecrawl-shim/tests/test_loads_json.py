@@ -39,3 +39,37 @@ def test_garbage_raises():
 def test_empty_raises():
     with pytest.raises(ValueError):
         clients.loads_json("")
+
+
+def test_think_block_stripped():
+    out = '<think>maybe {"wrong": 1} ...</think>\n{"queries": ["a"]}'
+    assert clients.loads_json(out) == {"queries": ["a"]}
+
+
+def test_none_raises_valueerror():
+    with pytest.raises(ValueError):
+        clients.loads_json(None)
+
+
+def test_llm_json_retries_once_on_bad_json(monkeypatch):
+    """#40: output hỏng lần đầu → hỏi lại một lần thay vì rơi ngay về fallback."""
+    import asyncio
+    outs = iter(["Sure! here are the results: results=[...]", '{"results": []}'])
+    seen = []
+
+    async def fake_chat(messages, **kw):
+        seen.append(messages)
+        return next(outs)
+    monkeypatch.setattr(clients, "llm_chat", fake_chat)
+    assert asyncio.run(clients.llm_json("s", "u")) == {"results": []}
+    assert len(seen) == 2 and seen[1][-1]["role"] == "user"
+
+
+def test_llm_json_gives_up_after_retry(monkeypatch):
+    import asyncio
+
+    async def fake_chat(messages, **kw):
+        return "still not json"
+    monkeypatch.setattr(clients, "llm_chat", fake_chat)
+    with pytest.raises(ValueError):
+        asyncio.run(clients.llm_json("s", "u"))

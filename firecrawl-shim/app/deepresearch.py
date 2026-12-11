@@ -4,10 +4,13 @@ Vòng lặp: bẻ câu hỏi (plan) → tìm + scrape → chấm độ-tự-tin 
 lặp với query thay thế (alt) → tổng hợp có trích dẫn (synthesize). Job async qua crawl_jobs.
 
 Fail-open: plan/check/alt lỗi → fallback mềm + warning. synthesize lỗi → raise (job failed).
+Không thu được nguồn hoặc synthesize trả rỗng → job failed kèm lý do (#40), không completed rỗng.
 LLM-gated: thiếu LLM → plan/synthesize raise → job failed (như /extract).
 """
 import logging
 import re
+import time
+from urllib.parse import urldefrag
 
 from . import (applog, clients, crawl_jobs, egress as egress_mod, excerpt,
                query_intent, ranking, research as research_mod, scrape as scrape_mod)
@@ -19,6 +22,7 @@ from .config import (
     DR_RENDER_WAIT_MS,
     DR_MAX_RENDER,
     DR_MIN_NUMERIC,
+    DR_TIME_LIMIT,
 )
 
 log = logging.getLogger("shim.deepresearch")
@@ -40,6 +44,22 @@ def _evidence_supported(evidence, corpus: str) -> bool:
     return hit / len(uniq) >= 0.6
 
 
+def _on_topic(search_q: str, r: dict) -> bool:
+    """True nếu tiêu đề + snippet của kết quả chứa từ khoá của truy vấn tìm kiếm đã sinh ra nó.
+
+    Engine suy giảm (chỉ còn 1-2 engine, #12) có lúc trả về trang không liên quan gì (phim, từ điển,
+    trang người lớn). Ranking chỉ hạ điểm chứ không loại, nên khi cả lô đều rác thì rác vẫn lấp đầy
+    ngân sách scrape (#40). Ở đây loại hẳn: cần ≥2 từ khoá (≥1 nếu query chỉ có 1-2 từ khoá). Một từ
+    chung chung ("type", "software") không đủ: bing từng trả trang làm vườn cho "OpenRPA software license type".
+    Query không tách được từ khoá (vd toàn chữ có dấu) → không phán."""
+    terms = excerpt.query_terms(search_q)
+    if not terms:
+        return True
+    doc = set(excerpt.query_terms(f"{r.get('title') or ''} {r.get('content') or ''}"))
+    need = 1 if len(terms) <= 2 else 2
+    return sum(1 for t in terms if t in doc) >= need
+
+
 async def plan_subqueries(query: str) -> tuple[list[dict], list[str]]:
     """Bẻ `query` thành các câu hỏi factual. Fail-open → 1 câu = query gốc + warning."""
     sys = ("Break a research question into 3-6 atomic, self-contained factual sub-questions. "
@@ -51,7 +71,9 @@ async def plan_subqueries(query: str) -> tuple[list[dict], list[str]]:
     user = (f"Question: {query}\n\n"
             'Return JSON: {"subqueries": [{"question": "...", "search_query": "..."}]} '
             '(3-6 items, each atomic and independently answerable). '
-            '"search_query" is a concise web-search query for that single sub-question.')
+            '"search_query" is a concise web-search query for that single sub-question; it MUST name the '
+            'main subject of the original question (product, organisation, law...) so the search '
+            'stays on topic.')
     try:
         data = await clients.llm_json(sys, user, model=LLM_MODEL_SMART, timeout=LLM_HTTP_TIMEOUT)
         items = data.get("subqueries")
@@ -98,9 +120,18 @@ async def check_answers(
             '"evidence": "exact quote from a source"}]} where index is the question number above.')
     try:
         data = await clients.llm_json(sys, user, model=LLM_MODEL_SMART, timeout=LLM_HTTP_TIMEOUT)
-        for r in (data.get("results") or []):
-            i = r.get("index")
-            if not (isinstance(i, int) and 0 <= i < len(subqueries)):
+        results = data.get("results")
+        if not isinstance(results, list):
+            # #40: JSON đúng cú pháp mà sai khung → trước đây mọi câu lặng lẽ giữ 0.0, không warning.
+            raise ValueError(f"thiếu mảng 'results' (khoá nhận được: {list(data)[:5]})")
+        for r in results:
+            if not isinstance(r, dict):
+                continue
+            try:
+                i = int(r.get("index"))       # model nhỏ hay trả index dạng chuỗi "0"
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= i < len(subqueries):
                 continue
             c = float(r.get("confidence") or 0)
             answered = bool(r.get("answered")) and c >= MIN_CONF
@@ -190,6 +221,11 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
         numeric_q = excerpt.wants_numbers(query)
         q_terms = excerpt.query_terms(query)
         rendered = 0
+        # #40: trần thời gian cho cả job. Hết giờ → thôi tìm/scrape, tổng hợp với nguồn đã có,
+        # thay vì treo ở "scraping" khi engine/scrape chậm.
+        deadline = time.monotonic() + (params.get("timeLimit") or DR_TIME_LIMIT)
+        timed_out = False
+        max_urls = params.get("maxUrls") or 0
         for attempt in range(max(1, int(params.get("maxIterations") or 1))):
             iterations_done = attempt + 1
             applog.event("deepresearch", "vòng lặp bắt đầu", request_id=job_id, iteration=attempt + 1)
@@ -197,6 +233,9 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
                 await emit({"type": "iteration", "n": attempt + 1})
             if job["status"] == "cancelled":
                 return
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
             pending = [sq for sq in subqueries if sq["confidence"] < MIN_CONF]
             if not pending:
                 break
@@ -219,19 +258,27 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
                 except Exception:
                     results = []
                 for r in results:
-                    url = r.get("url")
+                    url = urldefrag(r.get("url") or "")[0]   # #40: cùng trang khác #fragment = một
                     if not url or url in seen or url in cand_seen:
                         continue
                     if research_mod.is_low_value(url):
                         continue
                     if research_mod.is_gibberish(r.get("content")):   # #6: loại spam/gibberish
                         continue
+                    if not _on_topic(q, r):                          # #40: loại kết quả lạc đề
+                        continue
+                    r = {**r, "url": url}
                     cand_seen.add(url)
                     candidates.append(r)
             ranked = ranking.rank(candidates, intent, params["maxScrapePerIteration"], query=query)
             for r in ranked:
                 if job["status"] == "cancelled":
                     return
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    break
+                if max_urls and len(seen) >= max_urls:
+                    break
                 url = r["url"]
                 seen.add(url)
                 try:
@@ -268,10 +315,19 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
             warnings += w
             job["completed"] = sum(1 for sq in subqueries if sq["confidence"] >= MIN_CONF)
             await crawl_jobs._persist(job)
-            if all(sq["confidence"] >= EARLY_TERM for sq in subqueries):
+            if timed_out or all(sq["confidence"] >= EARLY_TERM for sq in subqueries):
+                break
+            if max_urls and len(seen) >= max_urls:
                 break
         if job["status"] == "cancelled":   # hủy ngay trước bước synthesize (dài nhất)
             return
+        if timed_out:
+            warnings.append("hết thời gian (timeLimit) — tổng hợp với nguồn đã thu được")
+        # #40: không có nguồn thì tổng hợp chỉ ra một câu "không có thông tin", trông như kết quả sạch.
+        # Báo failed kèm lý do để client biết tầng tìm kiếm không mang về gì dùng được.
+        if not sources:
+            raise RuntimeError("không thu được nguồn liên quan nào để tổng hợp"
+                               + (" (hết thời gian)" if timed_out else ""))
         # #1: câu hỏi cần số → đưa nguồn giàu số liệu lên trước khi synthesize. SourceType ở deep-research
         # hầu hết là "web" (SearXNG candidate không kèm category) nên không phân biệt prose/dashboard
         # bằng nhãn được; thay vào đó xếp theo lượng số liệu thực có trong text. Ổn định, không bỏ nguồn.
@@ -289,6 +345,13 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
             answer = await synthesize(query, sources, on_token=_tok)
         else:
             answer = await synthesize(query, sources)
+        if not (answer or "").strip():
+            applog.event("deepresearch", "tổng hợp trả rỗng", level=logging.WARNING,
+                         request_id=job_id, raw=repr(answer)[:300])
+            raise RuntimeError("bước tổng hợp (synthesize) trả về rỗng")
+        answered = sum(1 for sq in subqueries if sq["answered"])
+        if not answered:
+            warnings.append("không câu hỏi con nào được nguồn trả lời — kết quả không đáng tin")
         job["data"] = {
             "query": query,
             "answer": answer,
@@ -298,6 +361,7 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
                               "confidence": sq["confidence"]} for sq in subqueries],
             "iterations": iterations_done,
             "warnings": warnings,
+            "degraded": not answered,
         }
         job["completed"] = job["total"]
         job["status"] = "completed"
@@ -313,6 +377,8 @@ async def _run(job_id: str, params: dict, emit=None) -> None:
         job["status"] = "failed"
         job["error"] = str(exc)
         await crawl_jobs._persist(job)
+        if emit:   # SSE: báo lỗi cho client thay vì đóng stream im lặng
+            await emit({"type": "error", "error": str(exc)})
     finally:
         if job["status"] == "scraping":      # cancel/ngắt đột ngột → terminal
             job["status"] = "cancelled"

@@ -407,12 +407,22 @@ flowchart TD
 - `maxIterations` được clamp tối thiểu 1, và `iterations` báo theo số vòng chạy thật. `MIN_CONF` là
   0.3 (dưới mức này coi như chưa trả lời), `EARLY_TERM` là 0.8 (đạt thì dừng sớm). Có kiểm hủy ở đầu
   mỗi vòng và ngay trước synthesize, để thoát mà không tổng hợp.
+- Lọc lạc đề (#40): engine SearXNG suy giảm có lúc trả trang không liên quan (phim, trang người lớn,
+  trang hỗ trợ Chrome). Ranking chỉ hạ điểm nên khi cả lô là rác thì rác vẫn được scrape. `_on_topic`
+  loại hẳn kết quả có tiêu đề và snippet không chứa từ khoá của truy vấn đã sinh ra nó (cần 2 từ khoá,
+  hoặc 1 khi truy vấn chỉ có 1-2 từ khoá). SearXNG đặt `safe_search: 1`.
+- Trạng thái trung thực (#40): không thu được nguồn nào, hoặc synthesize trả rỗng, thì job `failed`
+  kèm `error`. Không câu hỏi con nào được trả lời thì `completed` với `degraded: true` và warning.
+  `timeLimit` (mặc định `DR_TIME_LIMIT` = 600 giây) chặn job treo ở `scraping`.
+- JSON từ LLM (#40): `llm_json` bóc khối `<think>`, và khi không parse được thì hỏi lại một lần kèm
+  output hỏng. `check_answers` nhận `index` dạng chuỗi và báo warning khi thiếu mảng `results`,
+  thay vì lặng lẽ giữ mọi câu ở 0.0.
 
 #### Request và output
 
 Request là `DeepResearchRequest{query, maxIterations=3, maxQueries=4, maxSourcesPerQuery=5,
-maxScrapePerIteration=6, egress?}`. Output là `{query, answer, sources:[{n,url,title}],
-subQuestions:[{question,answered,confidence}], iterations, warnings}`.
+maxScrapePerIteration=6, maxDepth?, timeLimit?, maxUrls?, egress?}`. Output là `{query, answer,
+sources:[{n,url,title}], subQuestions:[{question,answered,confidence}], iterations, warnings, degraded}`.
 
 ### Research chống thiên lệch nâng cao ([research_llm.py](../firecrawl-shim/app/research_llm.py))
 

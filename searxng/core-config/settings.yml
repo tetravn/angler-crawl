@@ -4,6 +4,8 @@
 use_default_settings: true
 
 search:
+  # #40: lọc nội dung người lớn ở mức vừa (engine hỗ trợ sẽ áp dụng).
+  safe_search: 1
   formats:
     - html
     - json

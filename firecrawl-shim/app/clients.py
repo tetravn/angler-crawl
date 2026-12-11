@@ -352,11 +352,13 @@ def loads_json(out: str):
     → lấy block {...} hoặc [...] đầu→cuối (model reasoning hay thêm preamble). Hết cách thì raise.
     Một deployment trong chuỗi fallback của litellm có thể trả JSON không trần; helper này để
     không vỡ parse khi router rớt sang nó. Trả dict hoặc list (caller tự kiểm kiểu)."""
+    # Model reasoning (Qwen3, DeepSeek-R1...) hay trả khối <think>...</think> trước JSON; content có thể
+    # là None khi model chỉ trả reasoning. Bóc trước để các bước dưới không vướng ngoặc trong suy luận.
+    t = re.sub(r"<think>.*?</think>", "", out or "", flags=re.S).strip()
     try:
-        return json.loads(out)
+        return json.loads(t)
     except Exception:
         pass
-    t = out.strip()
     if t.startswith("```"):
         t = re.sub(r"^```[a-zA-Z0-9]*\s*", "", t)
         if t.endswith("```"):
@@ -381,10 +383,20 @@ async def llm_json(system: str, user: str, *, model: str | None = None,
     """Gọi LLM mong đợi 1 JSON object (build messages + parse). Raise nếu không phải JSON object —
     caller bọc try/except để fail-open/closed như trước. Gom boilerplate dùng ở deep-research/agent/
     research/eval (mọi nơi đều qua đúng tier ảo angler-*)."""
-    out = await llm_chat([{"role": "system", "content": system},
-                          {"role": "user", "content": user}],
-                         model=model, json_mode=True, timeout=timeout)
-    data = loads_json(out)
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    out = await llm_chat(msgs, model=model, json_mode=True, timeout=timeout)
+    try:
+        data = loads_json(out)
+    except ValueError:
+        # Thử lại một lần, đưa lại output hỏng và yêu cầu chỉ trả JSON. Model nhỏ/reasoning thỉnh
+        # thoảng trả prose hoặc JSON cụt; lần sửa này thường đủ, đỡ rơi về fallback (#40).
+        applog.event("llm", "JSON hỏng, thử lại", level=logging.WARNING,
+                     output=(out or "")[:300])
+        msgs += [{"role": "assistant", "content": out or ""},
+                 {"role": "user", "content": "That was not valid JSON. Reply again with ONLY the "
+                                             "JSON object, no prose, no code fence."}]
+        out = await llm_chat(msgs, model=model, json_mode=True, timeout=timeout)
+        data = loads_json(out)
     if not isinstance(data, dict):
         raise ValueError("LLM không trả JSON object")
     return data

@@ -423,12 +423,18 @@ curl -X DELETE "http://localhost:17300/v1/deep-research/<jobId>"
 | `maxQueries` | `4` | số truy vấn mỗi vòng |
 | `maxSourcesPerQuery` | `5` | số kết quả lấy mỗi truy vấn |
 | `maxScrapePerIteration` | `6` | trần số trang scrape mỗi vòng |
+| `maxDepth` | `null` | tên kiểu Firecrawl của `maxIterations`; có giá trị thì ghi đè |
+| `timeLimit` | `600` (`DR_TIME_LIMIT`) | trần thời gian của job (giây); hết giờ thì dừng tìm và tổng hợp với nguồn đã có |
+| `maxUrls` | `null` | trần tổng số URL scrape của cả job |
 | `egress` | `null` | `"vpn"`/`"proxy"`/`"direct"` — áp khi scrape nguồn |
 
 Kết quả (`data` khi `status:"completed"`): `{query, answer (markdown + [n]), sources:[{n,url,title}],
-subQuestions:[{question,answered,confidence}], iterations, warnings}`.
+subQuestions:[{question,answered,confidence}], iterations, warnings, degraded}`.
 **Cần LLM** (LiteLLM — xem mục bật LLM): thiếu LLM thì job `failed` rõ ràng. Trong vòng lặp,
 mọi bước phụ **fail-open** (ghi `warnings`); nguồn bị chặn (`blocked`) bị loại khỏi trích dẫn.
+Kết quả tìm kiếm có tiêu đề và snippet không chứa từ khoá của truy vấn bị loại trước khi scrape.
+Job báo `failed` kèm `error` khi không thu được nguồn nào hoặc bước tổng hợp trả về rỗng; khi không
+câu hỏi con nào được nguồn trả lời thì vẫn `completed` nhưng `degraded: true` kèm warning.
 
 ### 4.8 `POST /v1/agent` — browser agent tự lái (mở rộng, cần LLM)
 Cho `url` + `prompt`; agent **tự lái trình duyệt** (LLM lặp quan sát rồi chọn phần tử **theo số thứ tự**
