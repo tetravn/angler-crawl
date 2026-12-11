@@ -233,6 +233,7 @@ def _job_body(job: dict) -> dict:
         "expiresAt": job["expiresAt"],
         "data": job["data"],
         "error": job["error"],
+        **({"warning": job["warning"]} if job.get("warning") else {}),
     }
 
 

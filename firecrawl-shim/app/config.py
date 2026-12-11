@@ -24,6 +24,11 @@ FLARESOLVERR_MAX_TIMEOUT = int(os.environ.get("FLARESOLVERR_MAX_TIMEOUT", "12000
 # Số trang crawl song song trong 1 job (re-fetch CF).
 CRAWL_CONCURRENCY = int(os.environ.get("CRAWL_CONCURRENCY", "3"))
 
+# Trần ngân sách deep crawl, khớp limits.max_pages / limits.max_depth trong config.yml của
+# crawl4ai (0.9.5+). Engine tự kẹp im lặng; shim kẹp trước để còn báo `warning` cho caller.
+CRAWL_MAX_PAGES = int(os.environ.get("CRAWL_MAX_PAGES", "100"))
+CRAWL_MAX_DEPTH = int(os.environ.get("CRAWL_MAX_DEPTH", "5"))
+
 # cache_mode truyền cho Crawl4AI. "ENABLED" = tận dụng cache của Crawl4AI để bớt
 # request lặp ra site đích (đỡ bị chặn IP); "BYPASS" = luôn tải mới (tươi nhất).
 CRAWL4AI_CACHE_MODE = os.environ.get("CRAWL4AI_CACHE_MODE", "ENABLED")
