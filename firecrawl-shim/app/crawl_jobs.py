@@ -14,7 +14,7 @@ import time
 from urllib.parse import urlparse
 
 from . import applog, clients, scrape as scrape_mod, store, transform
-from .config import CRAWL_CONCURRENCY, JOB_TTL_SECONDS
+from .config import CRAWL_CONCURRENCY, CRAWL_MAX_DEPTH, CRAWL_MAX_PAGES, JOB_TTL_SECONDS
 
 log = logging.getLogger("shim.crawl")
 
@@ -191,6 +191,10 @@ async def _run(job_id: str, req: dict) -> None:
         seed = req["url"]
         limit = max(1, int(req.get("limit") or 10))
         max_depth = int(req.get("maxDepth", 2))
+        if limit > CRAWL_MAX_PAGES or max_depth > CRAWL_MAX_DEPTH:
+            job["warning"] = (f"Crawl bị giới hạn ở {CRAWL_MAX_PAGES} trang, độ sâu {CRAWL_MAX_DEPTH} "
+                              f"(yêu cầu limit={limit}, maxDepth={max_depth}).")
+            limit, max_depth = min(limit, CRAWL_MAX_PAGES), min(max_depth, CRAWL_MAX_DEPTH)
         includes = req.get("includePaths") or []
         excludes = req.get("excludePaths") or []
         allow_external = bool(req.get("allowExternalLinks", False))

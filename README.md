@@ -558,6 +558,7 @@ chỉ-biết-Firecrawl dùng được mà không cần biết đây là video; c
 | `JOBS_DB_PATH` | `/data/jobs.db` | SQLite job store (trên volume) |
 | `JOB_TTL_SECONDS` | `86400` | hạn sống của job (24h) |
 | `CRAWL_CONCURRENCY` | `3` | số trang scrape/re-fetch song song |
+| `CRAWL_MAX_PAGES` / `CRAWL_MAX_DEPTH` | `100` / `5` | trần của `/v1/crawl`, khớp `limits.max_pages`/`limits.max_depth` của crawl4ai; vượt trần thì job trả thêm trường `warning` |
 | `CRAWL4AI_CACHE_MODE` | `ENABLED` | cache của Crawl4AI (`BYPASS` = luôn tải mới) |
 | `SCRAPE_CACHE_TTL` | `600` | TTL (giây) cache RAM kết quả scrape; `0` = tắt |
 | `SCRAPE_CACHE_MAX` | `128` | số entry tối đa của cache RAM |

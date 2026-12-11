@@ -193,8 +193,12 @@ async def fetch_deep(
     body = _build_crawl_body(seed, params, None, proxy)
     try:
         return await _post_crawl(body)
-    except Exception:
-        # Deep-crawl bị từ chối → tối thiểu lấy mỗi trang seed.
+    except Exception as exc:
+        # Deep-crawl bị từ chối → tối thiểu lấy mỗi trang seed. Ghi lại: trên 0.9.2 engine từ
+        # chối deep_crawl_strategy và nhánh này nuốt lỗi, /v1/crawl chỉ ra 1 trang mà không ai biết.
+        log.warning("deep crawl bị từ chối cho %s, chỉ lấy trang gốc: %s", seed, exc)
+        applog.event("crawl", "deep crawl bị từ chối, chỉ lấy trang gốc", level=logging.WARNING,
+                     url=seed, error=str(exc))
         return [await fetch_page(seed, only_main_content=only_main_content, proxy=proxy)]
 
 
