@@ -1,7 +1,10 @@
 import asyncio
+import types
 
 from app import deepresearch as dr
 from app import crawl_jobs
+
+_REAL_ON_TOPIC = dr._on_topic
 
 
 def _noop_persist(monkeypatch):
@@ -57,6 +60,7 @@ def _wire(monkeypatch, *, confidences, search_results, scrape_blocked=False):
     monkeypatch.setattr(dr.clients, "searxng_search", fake_search)
     monkeypatch.setattr(dr.scrape_mod, "scrape", fake_scrape)
     monkeypatch.setattr(dr.egress_mod, "resolve_proxy", fake_proxy)
+    monkeypatch.setattr(dr, "_on_topic", lambda q, r: True)   # dữ liệu giả không mang từ khoá
     return calls
 
 
@@ -108,7 +112,9 @@ def test_run_skips_blocked_sources(monkeypatch):
           search_results=[{"url": "http://a", "title": "A"}], scrape_blocked=True)
     job = crawl_jobs.new_job()
     asyncio.run(dr._run(job["id"], _params()))
-    assert job["data"]["sources"] == []   # nguồn blocked bị bỏ
+    # nguồn blocked bị bỏ → không còn nguồn nào → job failed kèm lý do, không completed rỗng (#40)
+    assert job["status"] == "failed"
+    assert "nguồn" in job["error"]
 
 
 def test_run_filters_low_value_and_ranks(monkeypatch):
@@ -291,3 +297,62 @@ def test_create_job_returns_id(monkeypatch):
     assert jid in crawl_jobs.JOBS
     assert crawl_jobs.JOBS[jid]["data"] == {}
     assert ran["id"] == jid           # _run thực sự được spawn
+
+
+def test_on_topic_drops_unrelated_results():
+    """#40: engine suy giảm trả về trang lạc đề (phim, trang người lớn) → loại trước khi scrape."""
+    q = "OpenRPA software license"
+    assert dr._on_topic(q, {"title": "GitHub - open-rpa/openrpa", "content": "OpenRPA is free"})
+    assert not dr._on_topic(q, {"title": "JAV HD online", "content": "watch free movies"})
+    assert not dr._on_topic(q, {"title": "Kingdom (South Korean TV series)", "content": ""})
+    # query dài (plan rơi về query gốc) cần ≥2 từ khoá, một từ chung chung không đủ
+    long_q = "OpenRPA OpenIAP architecture features license pricing maturity community"
+    assert not dr._on_topic(long_q, {"title": "Ubuntu releases", "content": "release features"})
+    assert dr._on_topic(long_q, {"title": "OpenIAP pricing", "content": "OpenRPA license"})
+
+
+def test_run_filters_off_topic_before_scrape(monkeypatch):
+    _wire(monkeypatch, confidences=[0.9], search_results=[
+        {"url": "https://jable.tv/videos/x", "title": "JAV", "content": "hot movie"},
+        {"url": "https://openiap.io/openrpa#top", "title": "OpenRPA sq0", "content": ""},
+    ])
+    monkeypatch.setattr(dr, "_on_topic", _REAL_ON_TOPIC)   # bật lọc thật
+    job = crawl_jobs.new_job()
+    asyncio.run(dr._run(job["id"], _params()))
+    assert job["status"] == "completed"
+    # trang lạc đề bị loại; #fragment bị bỏ khi dedupe
+    assert [x["url"] for x in job["data"]["sources"]] == ["https://openiap.io/openrpa"]
+
+
+def test_run_empty_answer_fails_job(monkeypatch):
+    _wire(monkeypatch, confidences=[0.9], search_results=[{"url": "http://a", "title": "A"}])
+
+    async def empty(query, sources):
+        return "  "
+    monkeypatch.setattr(dr, "synthesize", empty)
+    job = crawl_jobs.new_job()
+    asyncio.run(dr._run(job["id"], _params()))
+    assert job["status"] == "failed"
+    assert "rỗng" in job["error"]
+
+
+def test_run_no_answered_subquestion_is_degraded(monkeypatch):
+    _wire(monkeypatch, confidences=[0.0], search_results=[{"url": "http://a", "title": "A"}])
+    job = crawl_jobs.new_job()
+    asyncio.run(dr._run(job["id"], _params(maxIterations=1)))
+    assert job["status"] == "completed"
+    assert job["data"]["degraded"] is True
+    assert any("không câu hỏi con" in w for w in job["data"]["warnings"])
+
+
+def test_run_time_limit_fails_when_nothing_gathered(monkeypatch):
+    """Hết timeLimit trước khi thu được nguồn → failed kèm lý do, không treo ở scraping (#40)."""
+    calls = _wire(monkeypatch, confidences=[0.0], search_results=[{"url": "http://a", "title": "A"}])
+    ticks = iter([0.0])
+    # stub riêng module time của deepresearch (asyncio cũng dùng time.monotonic)
+    monkeypatch.setattr(dr, "time", types.SimpleNamespace(monotonic=lambda: next(ticks, 10_000.0)))
+    job = crawl_jobs.new_job()
+    asyncio.run(dr._run(job["id"], _params(timeLimit=5)))
+    assert job["status"] == "failed"
+    assert "hết thời gian" in job["error"]
+    assert calls["synth"] == 0

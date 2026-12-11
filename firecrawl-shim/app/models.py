@@ -1,7 +1,7 @@
 """Pydantic models cho request Firecrawl. extra='ignore' để bỏ qua field lạ."""
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ScrapeOptions(BaseModel):
@@ -88,7 +88,18 @@ class DeepResearchRequest(BaseModel):
     maxQueries: int = 4
     maxSourcesPerQuery: int = 5
     maxScrapePerIteration: int = 6
+    # Tham số kiểu Firecrawl: maxDepth = số vòng (ghi đè maxIterations), timeLimit = giây,
+    # maxUrls = tổng số URL scrape tối đa của job.
+    maxDepth: int | None = None
+    timeLimit: int | None = None
+    maxUrls: int | None = None
     egress: str | None = None
+
+    @model_validator(mode="after")
+    def _depth_alias(self):
+        if self.maxDepth:
+            self.maxIterations = self.maxDepth
+        return self
 
 
 class TranscriptRequest(BaseModel):

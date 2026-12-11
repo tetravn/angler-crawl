@@ -93,3 +93,20 @@ def test_alt_queries_fallback(monkeypatch):
     pending = [{"question": "q0", "search_query": "orig", "answered": False, "confidence": 0.0, "sources": []}]
     qs, warn = asyncio.run(dr.alt_queries(pending))
     assert qs == ["orig"] and warn and "alt_queries" in warn[0]
+
+
+def test_check_answers_accepts_string_index(monkeypatch):
+    """#40: model trả index dạng chuỗi → vẫn ghi nhận, không lặng lẽ để mọi câu 0.0."""
+    _patch_llm(monkeypatch, returns='{"results": [{"index": "0", "answered": true, "confidence": 0.9, '
+                                    '"evidence": "approval rating is 40 percent"}]}')
+    subs = [{"question": "q0", "search_query": "q0", "answered": False, "confidence": 0.0, "sources": []}]
+    src = [{"url": "http://a", "title": "A", "markdown": "Trump approval rating is 40 percent in June 2026"}]
+    out, warn = asyncio.run(dr.check_answers(subs, src))
+    assert warn == [] and out[0]["answered"] is True
+
+
+def test_check_answers_wrong_shape_warns(monkeypatch):
+    _patch_llm(monkeypatch, returns='{"answers": [{"question": 0, "answered": true}]}')
+    subs = [{"question": "q0", "search_query": "q0", "answered": False, "confidence": 0.0, "sources": []}]
+    out, warn = asyncio.run(dr.check_answers(subs, [{"url": "http://a", "title": "A", "markdown": "c"}]))
+    assert warn and "results" in warn[0]

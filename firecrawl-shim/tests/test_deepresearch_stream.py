@@ -27,7 +27,7 @@ def test_run_emits_phase_and_done(monkeypatch):
 
     async def fake_plan(query):
         return ([{"question": "q0", "search_query": "s", "answered": False,
-                  "confidence": 0.9, "sources": []}], [])
+                  "confidence": 0.0, "sources": []}], [])
 
     async def fake_check(subs, src):
         return subs, []
@@ -41,13 +41,21 @@ def test_run_emits_phase_and_done(monkeypatch):
         return None
 
     async def fake_search(q, **kw):
-        return []
+        return [{"url": "http://a", "title": "s"}]
+
+    async def fake_scrape(url, formats, omc, **kw):
+        return ({"markdown": "md", "metadata": {}}, {}, False)
+
+    async def fake_intent(q):
+        return None
 
     monkeypatch.setattr(dr, "plan_subqueries", fake_plan)
     monkeypatch.setattr(dr, "check_answers", fake_check)
     monkeypatch.setattr(dr, "synthesize", fake_synth)
     monkeypatch.setattr(dr.egress_mod, "resolve_proxy", fake_proxy)
     monkeypatch.setattr(dr.clients, "searxng_search", fake_search)
+    monkeypatch.setattr(dr.scrape_mod, "scrape", fake_scrape)
+    monkeypatch.setattr(dr.query_intent, "analyze_intent", fake_intent)
 
     events = []
 

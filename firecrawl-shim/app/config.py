@@ -88,6 +88,8 @@ DR_MAX_RENDER = int(os.environ.get("DR_MAX_RENDER", "3"))
 # Đoạn liên quan có ÍT HƠN ngần này con số thì coi là "nghèo số liệu" → đáng render JS (vd trang
 # chỉ có một nhãn trục biểu đồ). 2 để một nhãn trục lẻ không che mất việc render.
 DR_MIN_NUMERIC = int(os.environ.get("DR_MIN_NUMERIC", "2"))
+# Trần thời gian (giây) cho một job deep-research khi request không gửi timeLimit (#40).
+DR_TIME_LIMIT = int(os.environ.get("DR_TIME_LIMIT", "600"))
 
 # ─── /search: category SearXNG + cảnh báo suy giảm engine ───────────────
 # Mặc định CHỈ "general". Trước đây thêm "science" cho mọi truy vấn, nhưng category đó là
