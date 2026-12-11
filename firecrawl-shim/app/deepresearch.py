@@ -49,13 +49,14 @@ def _on_topic(search_q: str, r: dict) -> bool:
 
     Engine suy giảm (chỉ còn 1-2 engine, #12) có lúc trả về trang không liên quan gì (phim, từ điển,
     trang người lớn). Ranking chỉ hạ điểm chứ không loại, nên khi cả lô đều rác thì rác vẫn lấp đầy
-    ngân sách scrape (#40). Ở đây loại hẳn: cần ≥1 từ khoá (query ≤4 từ khoá) hoặc ≥2 (query dài hơn).
+    ngân sách scrape (#40). Ở đây loại hẳn: cần ≥2 từ khoá (≥1 nếu query chỉ có 1-2 từ khoá). Một từ
+    chung chung ("type", "software") không đủ: bing từng trả trang làm vườn cho "OpenRPA software license type".
     Query không tách được từ khoá (vd toàn chữ có dấu) → không phán."""
     terms = excerpt.query_terms(search_q)
     if not terms:
         return True
     doc = set(excerpt.query_terms(f"{r.get('title') or ''} {r.get('content') or ''}"))
-    need = 1 if len(terms) <= 4 else 2
+    need = 1 if len(terms) <= 2 else 2
     return sum(1 for t in terms if t in doc) >= need
 
 

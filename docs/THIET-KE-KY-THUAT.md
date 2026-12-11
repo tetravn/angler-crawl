@@ -409,8 +409,8 @@ flowchart TD
   mỗi vòng và ngay trước synthesize, để thoát mà không tổng hợp.
 - Lọc lạc đề (#40): engine SearXNG suy giảm có lúc trả trang không liên quan (phim, trang người lớn,
   trang hỗ trợ Chrome). Ranking chỉ hạ điểm nên khi cả lô là rác thì rác vẫn được scrape. `_on_topic`
-  loại hẳn kết quả có tiêu đề và snippet không chứa từ khoá của truy vấn đã sinh ra nó (cần 1 từ khoá
-  với truy vấn ngắn, 2 với truy vấn trên 4 từ khoá). SearXNG đặt `safe_search: 1`.
+  loại hẳn kết quả có tiêu đề và snippet không chứa từ khoá của truy vấn đã sinh ra nó (cần 2 từ khoá,
+  hoặc 1 khi truy vấn chỉ có 1-2 từ khoá). SearXNG đặt `safe_search: 1`.
 - Trạng thái trung thực (#40): không thu được nguồn nào, hoặc synthesize trả rỗng, thì job `failed`
   kèm `error`. Không câu hỏi con nào được trả lời thì `completed` với `degraded: true` và warning.
   `timeLimit` (mặc định `DR_TIME_LIMIT` = 600 giây) chặn job treo ở `scraping`.

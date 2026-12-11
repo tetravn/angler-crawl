@@ -302,9 +302,14 @@ def test_create_job_returns_id(monkeypatch):
 def test_on_topic_drops_unrelated_results():
     """#40: engine suy giảm trả về trang lạc đề (phim, trang người lớn) → loại trước khi scrape."""
     q = "OpenRPA software license"
-    assert dr._on_topic(q, {"title": "GitHub - open-rpa/openrpa", "content": "OpenRPA is free"})
+    assert dr._on_topic(q, {"title": "GitHub - open-rpa/openrpa",
+                                "content": "OpenRPA free open source software, MPL-2.0 license"})
     assert not dr._on_topic(q, {"title": "JAV HD online", "content": "watch free movies"})
     assert not dr._on_topic(q, {"title": "Kingdom (South Korean TV series)", "content": ""})
+    # một từ chung chung không đủ (bing trả trang làm vườn cho truy vấn này)
+    assert not dr._on_topic("OpenRPA software license type",
+                            {"title": "How to Garden", "content": "pick the right soil type"})
+    assert dr._on_topic("OpenFlow OpenRPA", {"title": "OpenFlow docs", "content": ""})
     # query dài (plan rơi về query gốc) cần ≥2 từ khoá, một từ chung chung không đủ
     long_q = "OpenRPA OpenIAP architecture features license pricing maturity community"
     assert not dr._on_topic(long_q, {"title": "Ubuntu releases", "content": "release features"})
@@ -314,7 +319,7 @@ def test_on_topic_drops_unrelated_results():
 def test_run_filters_off_topic_before_scrape(monkeypatch):
     _wire(monkeypatch, confidences=[0.9], search_results=[
         {"url": "https://jable.tv/videos/x", "title": "JAV", "content": "hot movie"},
-        {"url": "https://openiap.io/openrpa#top", "title": "OpenRPA sq0", "content": ""},
+        {"url": "https://openiap.io/openrpa#top", "title": "sq0", "content": ""},
     ])
     monkeypatch.setattr(dr, "_on_topic", _REAL_ON_TOPIC)   # bật lọc thật
     job = crawl_jobs.new_job()
