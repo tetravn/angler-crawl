@@ -88,7 +88,17 @@ curl -X POST "http://localhost:17300/v1/scrape" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://example.com","formats":["markdown"]}'
 ```
-Thấy JSON trả về là chạy được. Trỏ AI agent vào `http://localhost:17300` (xem §4).
+Thấy JSON trả về là chạy được. Trỏ AI agent vào `http://localhost:17300`.
+
+### Dùng skill Angler với AI agent
+
+[Skill Angler](skills/angler/SKILL.md) hướng dẫn agent tìm kiếm, đọc URL và crawl qua gateway. Với Pi, chạy lệnh sau từ thư mục gốc của repo, rồi gõ `/skill:angler`:
+
+```bash
+pi --skill ./skills/angler
+```
+
+Skill mặc định dùng `http://localhost:17300`. Nếu chạy ở địa chỉ hoặc port khác, đặt `ANGLER_BASE_URL` trước khi mở agent. Nếu gateway bật xác thực, đặt `ANGLER_API_KEY` trong môi trường của agent; không commit key. Với agent khác hỗ trợ Agent Skills, đặt thư mục `skills/angler` vào vị trí nạp skill của agent đó.
 
 ### Khám phá API (tự mô tả)
 Stack tự liệt kê được "có API gì, gọi thế nào" — cho cả người lẫn agent:
